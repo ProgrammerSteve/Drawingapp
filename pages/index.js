@@ -15,6 +15,9 @@ export default function Home() {
     const canvas = canvasRef.current
     canvas.width=700;
     canvas.height=500;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
   },[])
   useEffect(()=>{
     const ctx=canvasRef.current.getContext('2d');
@@ -38,8 +41,10 @@ export default function Home() {
   },[lazyPoints, brushColor,brushSize])
 
   const handleReset=()=>{
+    canvasCtx.save();
     canvasCtx.fillStyle = 'white';
     canvasCtx.fillRect(0, 0, 700, 500);
+    canvasCtx.restore();
   }
   const handleMouseDown=() =>{
     setIsClicked(true);
