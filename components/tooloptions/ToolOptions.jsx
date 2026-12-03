@@ -4,7 +4,8 @@ import {setBrushSize, setBrushColor} from '../../redux/actions/brushActions'
 
 const ToolOptions=()=>{
   const dispatch = useDispatch()
-  const {brushSize,brushColor} = useSelector(state => state.brush)
+  const {brushSize,brushColor,activeTool} = useSelector(state => state.brush)
+  const isEraser = activeTool === 'eraser'
   const handleBrushSize=(e)=>dispatch(setBrushSize(e.target.value))
   const handleBrushColor=(e)=>dispatch(setBrushColor(e.target.value))
 
@@ -18,7 +19,7 @@ const ToolOptions=()=>{
       </div>
       <div>
         <label>Color</label>
-        <input type="color" onChange={handleBrushColor} value={brushColor}></input>
+        <input type="color" onChange={handleBrushColor} value={brushColor} disabled={isEraser}></input>
       </div>
     </div>
   </ToolOptionContainer>

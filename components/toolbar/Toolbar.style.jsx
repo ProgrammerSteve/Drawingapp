@@ -22,9 +22,20 @@ export const ToolbarContainer=styled.div`
   
 }
 
+& div + div{
+  margin-top: 5px;
+}
+
 & div:hover{
   transform: scale(110%);
   background-color: #25444d;
+}
+
+& div.active,
+& div.active:hover{
+  background-color: #5c8a99;
+  outline: 3px solid #ffffff;
+  outline-offset: -3px;
 }
 `
 

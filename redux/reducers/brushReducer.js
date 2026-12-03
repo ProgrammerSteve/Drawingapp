@@ -1,22 +1,48 @@
-import {SET_BRUSH_COLOR,SET_BRUSH_SIZE} from '../types'
+import {SET_BRUSH_COLOR,SET_BRUSH_SIZE,SET_ACTIVE_TOOL} from '../types'
+import {validateBrushSize} from '../../utils/draw'
 
 const initialState = {
     brushSize:10,
-    brushColor:'black'
+    brushColor:'black',
+    activeTool:'brush',
+    savedBrushColor:null,
 }
 
 export default function(state = initialState, action){
     switch(action.type){
         case SET_BRUSH_COLOR:
-        return {
-            ...state,
-            brushColor:action.payload,
-        }
-        case SET_BRUSH_SIZE:
-            return{
-              ...state,
-              brushSize:+action.payload,
+            if (state.activeTool === 'eraser') return state
+            return {
+                ...state,
+                brushColor:action.payload,
             }
+        case SET_BRUSH_SIZE: {
+            const size = validateBrushSize(action.payload)
+            if (size === null) return state
+            return {
+              ...state,
+              brushSize:size,
+            }
+        }
+        case SET_ACTIVE_TOOL: {
+            const tool = action.payload
+            if ((tool !== 'brush' && tool !== 'eraser') || tool === state.activeTool) {
+                return state
+            }
+            if (tool === 'eraser') {
+                return {
+                    ...state,
+                    activeTool:'eraser',
+                    savedBrushColor:state.brushColor,
+                }
+            }
+            return {
+                ...state,
+                activeTool:'brush',
+                brushColor:state.savedBrushColor ?? state.brushColor,
+                savedBrushColor:null,
+            }
+        }
         default: return state
     }
 }

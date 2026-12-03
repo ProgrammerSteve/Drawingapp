@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useLayoutEffect, useRef } from 'react'
 import Toolbar from '../components/toolbar/Toolbar';
 import { useSelector} from 'react-redux'
+import { BACKGROUND_COLOR, getStrokeColor, clipStrokeSegment } from '../utils/draw'
 
 export default function Home() {
   const [isClicked, setIsClicked] = useState(false);
@@ -8,7 +9,7 @@ export default function Home() {
   const [yPos, setYPos]=useState(null);
   const [lazyPoints, setLazyPoints]=useState([]);
   const canvasRef = useRef(null)
-  const {brushSize,brushColor} = useSelector(state => state.brush)
+  const {brushSize,brushColor,activeTool} = useSelector(state => state.brush)
   const [canvasCtx,setCanvasCtx]=useState({});
 
   useEffect(()=>{
@@ -16,16 +17,17 @@ export default function Home() {
     canvas.width=700;
     canvas.height=500;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = 'white';
+    ctx.fillStyle = BACKGROUND_COLOR;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   },[])
   useEffect(()=>{
     const ctx=canvasRef.current.getContext('2d');
     ctx.lineWidth =brushSize;
-    ctx.strokeStyle=`${brushColor}`;
-    ctx.fillStyle = `${brushColor}`;
+    const color = getStrokeColor(activeTool, brushColor);
+    ctx.strokeStyle=color;
+    ctx.fillStyle=color;
     setCanvasCtx(ctx)
-  },[brushColor,brushSize])
+  },[brushColor,brushSize,activeTool])
   useEffect(() => {
     const handleMove=(event) =>{setXPos(event.offsetX);setYPos(event.offsetY);}
     window.addEventListener('mousemove', handleMove);
@@ -34,23 +36,38 @@ export default function Home() {
   useEffect(()=>{
     const maxIndex=lazyPoints.length-1;
     if(lazyPoints.length>1){
-      canvasCtx.moveTo(lazyPoints[maxIndex-1].x,lazyPoints[maxIndex-1].y);
-      canvasCtx.lineTo(lazyPoints[maxIndex].x,lazyPoints[maxIndex].y);
+      const canvas = canvasRef.current;
+      const clipped = clipStrokeSegment(
+        {width:canvas.width,height:canvas.height},
+        lazyPoints[maxIndex-1],
+        lazyPoints[maxIndex]
+      );
+      if(clipped===null) return;
+      applyStrokeStyle();
+      canvasCtx.beginPath();
+      canvasCtx.moveTo(clipped.from.x,clipped.from.y);
+      canvasCtx.lineTo(clipped.to.x,clipped.to.y);
       canvasCtx.stroke();
     }
-  },[lazyPoints, brushColor,brushSize])
+  },[lazyPoints])
 
+  const applyStrokeStyle=()=>{
+    const color = getStrokeColor(activeTool, brushColor);
+    canvasCtx.fillStyle = color;
+    canvasCtx.strokeStyle = color;
+  }
   const handleReset=()=>{
     canvasCtx.save();
-    canvasCtx.fillStyle = 'white';
+    canvasCtx.fillStyle = BACKGROUND_COLOR;
     canvasCtx.fillRect(0, 0, 700, 500);
     canvasCtx.restore();
   }
   const handleMouseDown=() =>{
     setIsClicked(true);
     setLazyPoints(lazyPoints=>[...lazyPoints, {x:xPos,y:yPos}])
+    applyStrokeStyle();
     canvasCtx.beginPath();
-    canvasCtx.arc(xPos, yPos, `${brushSize*0.5}px` , 0, 2 * Math.PI);
+    canvasCtx.arc(xPos, yPos, brushSize*0.5 , 0, 2 * Math.PI);
     canvasCtx.fill();
   }
   const handleMouseMove=()=>{
@@ -60,8 +77,9 @@ export default function Home() {
   }
   const handleMouseUp=(brushSize) =>{
     setIsClicked(false);
+    applyStrokeStyle();
     canvasCtx.beginPath();
-    canvasCtx.arc(xPos, yPos, `${brushSize*0.5}px` , 0, 2 * Math.PI);
+    canvasCtx.arc(xPos, yPos, brushSize*0.5 , 0, 2 * Math.PI);
     canvasCtx.fill();
     setTimeout(()=>{
       if(isClicked){
