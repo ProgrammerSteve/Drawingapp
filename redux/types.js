@@ -1,3 +1,10 @@
 export const SET_BRUSH_SIZE="SET_BRUSH_SIZE";
 export const SET_BRUSH_COLOR="SET_BRUSH_COLOR";
 export const SET_ACTIVE_TOOL="SET_ACTIVE_TOOL";
+export const BEGIN_STROKE="BEGIN_STROKE";
+export const COMMIT_STROKE="COMMIT_STROKE";
+export const CANCEL_STROKE="CANCEL_STROKE";
+export const UNDO="UNDO";
+export const REDO="REDO";
+export const CLEAR_CANVAS="CLEAR_CANVAS";
+export const RESTORE_HISTORY="RESTORE_HISTORY";

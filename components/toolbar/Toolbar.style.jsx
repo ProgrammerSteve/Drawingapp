@@ -39,3 +39,37 @@ export const ToolbarContainer=styled.div`
 }
 `
 
+
+export const HistoryButtons=styled.div`
+  && {
+    height: auto;
+    background-color: transparent;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 5px;
+  }
+  &&:hover{
+    transform: none;
+    background-color: transparent;
+  }
+
+  & button{
+    height: 40px;
+    border: none;
+    border-radius: 3px;
+    background-color: #5c8a99;
+    color: #ffffff;
+    font-size: 16px;
+    cursor: pointer;
+  }
+
+  & button:hover:not(:disabled){
+    background-color: #6f9dac;
+  }
+
+  & button:disabled{
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+`

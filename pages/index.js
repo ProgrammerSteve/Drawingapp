@@ -1,24 +1,51 @@
-import React, { useEffect, useState, useLayoutEffect, useRef } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import Toolbar from '../components/toolbar/Toolbar';
-import { useSelector} from 'react-redux'
-import { BACKGROUND_COLOR, getStrokeColor, clipStrokeSegment } from '../utils/draw'
+import { useSelector, useDispatch } from 'react-redux'
+import { BACKGROUND_COLOR, getStrokeColor, renderDot, renderSegment, renderEntry } from '../utils/draw'
+import { getReplayPlan } from '../utils/history'
+import { useUndoRedoShortcuts } from '../hooks/useUndoRedoShortcuts'
+import { beginStroke, commitStroke, cancelStroke, clearCanvas, restoreHistory } from '../redux/actions/historyActions'
+
+const CANVAS_WIDTH = 700
+const CANVAS_HEIGHT = 500
+const BOUNDS = { width: CANVAS_WIDTH, height: CANVAS_HEIGHT }
+const CLEAR_ERROR_MESSAGE = 'The canvas could not be cleared.'
+
+const createOffscreenCanvas = () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = CANVAS_WIDTH
+  canvas.height = CANVAS_HEIGHT
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = BACKGROUND_COLOR
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT)
+  return canvas
+}
+
+const isFinitePoint = (x, y) => Number.isFinite(x) && Number.isFinite(y)
 
 export default function Home() {
-  const [isClicked, setIsClicked] = useState(false);
-  const [xPos, setXPos]=useState(null);
-  const [yPos, setYPos]=useState(null);
-  const [lazyPoints, setLazyPoints]=useState([]);
+  const dispatch = useDispatch()
   const canvasRef = useRef(null)
+  const baseRef = useRef(null)
+  const workRef = useRef(null)
+  // The stroke being drawn: style captured at press time plus its points.
+  const strokeRef = useRef(null)
+  const previousSnapshotRef = useRef({ undoStack: [], redoStack: [], baseHasContent: false })
+  const [errorMessage, setErrorMessage] = useState('')
   const {brushSize,brushColor,activeTool} = useSelector(state => state.brush)
-  const [canvasCtx,setCanvasCtx]=useState({});
+  const history = useSelector(state => state.history)
+
+  useUndoRedoShortcuts()
 
   useEffect(()=>{
     const canvas = canvasRef.current
-    canvas.width=700;
-    canvas.height=500;
+    canvas.width=CANVAS_WIDTH;
+    canvas.height=CANVAS_HEIGHT;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = BACKGROUND_COLOR;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    baseRef.current = createOffscreenCanvas()
+    workRef.current = createOffscreenCanvas()
   },[])
   useEffect(()=>{
     const ctx=canvasRef.current.getContext('2d');
@@ -26,68 +53,99 @@ export default function Home() {
     const color = getStrokeColor(activeTool, brushColor);
     ctx.strokeStyle=color;
     ctx.fillStyle=color;
-    setCanvasCtx(ctx)
   },[brushColor,brushSize,activeTool])
-  useEffect(() => {
-    const handleMove=(event) =>{setXPos(event.offsetX);setYPos(event.offsetY);}
-    window.addEventListener('mousemove', handleMove);
-    return(()=>window.removeEventListener('mousemove', handleMove));
-  }, [])
+
+  // Redraws the visible canvas from history. Replay happens on the scratch
+  // canvas, so the visible canvas is only touched by the final drawImage.
+  const replaySnapshot = (snapshot) => {
+    const work = workRef.current
+    const workCtx = work.getContext('2d')
+    const plan = getReplayPlan(snapshot)
+    workCtx.save()
+    try {
+      workCtx.fillStyle = BACKGROUND_COLOR
+      workCtx.fillRect(0, 0, work.width, work.height)
+      if (plan.useBase) workCtx.drawImage(baseRef.current, 0, 0)
+      plan.entries.forEach((entry) => renderEntry(workCtx, BOUNDS, entry))
+    } finally {
+      workCtx.restore()
+    }
+    canvasRef.current.getContext('2d').drawImage(work, 0, 0)
+  }
+
   useEffect(()=>{
-    const maxIndex=lazyPoints.length-1;
-    if(lazyPoints.length>1){
-      const canvas = canvasRef.current;
-      const clipped = clipStrokeSegment(
-        {width:canvas.width,height:canvas.height},
-        lazyPoints[maxIndex-1],
-        lazyPoints[maxIndex]
-      );
-      if(clipped===null) return;
-      applyStrokeStyle();
-      canvasCtx.beginPath();
-      canvasCtx.moveTo(clipped.from.x,clipped.from.y);
-      canvasCtx.lineTo(clipped.to.x,clipped.to.y);
-      canvasCtx.stroke();
-    }
-  },[lazyPoints])
-
-  const applyStrokeStyle=()=>{
-    const color = getStrokeColor(activeTool, brushColor);
-    canvasCtx.fillStyle = color;
-    canvasCtx.strokeStyle = color;
-  }
-  const handleReset=()=>{
-    canvasCtx.save();
-    canvasCtx.fillStyle = BACKGROUND_COLOR;
-    canvasCtx.fillRect(0, 0, 700, 500);
-    canvasCtx.restore();
-  }
-  const handleMouseDown=() =>{
-    setIsClicked(true);
-    setLazyPoints(lazyPoints=>[...lazyPoints, {x:xPos,y:yPos}])
-    applyStrokeStyle();
-    canvasCtx.beginPath();
-    canvasCtx.arc(xPos, yPos, brushSize*0.5 , 0, 2 * Math.PI);
-    canvasCtx.fill();
-  }
-  const handleMouseMove=()=>{
-    if(isClicked){
-      setLazyPoints(lazyPoints=>[...lazyPoints, {x:xPos,y:yPos}])
-    }
-  }
-  const handleMouseUp=(brushSize) =>{
-    setIsClicked(false);
-    applyStrokeStyle();
-    canvasCtx.beginPath();
-    canvasCtx.arc(xPos, yPos, brushSize*0.5 , 0, 2 * Math.PI);
-    canvasCtx.fill();
-    setTimeout(()=>{
-      if(isClicked){
-        setLazyPoints(lazyPoints=>[])
+    const { lastChange, evicted, undoStack, redoStack, baseHasContent } = history
+    if (lastChange === 'none') return
+    const snapshot = { undoStack, redoStack, baseHasContent }
+    try {
+      if (evicted) {
+        const baseCtx = baseRef.current.getContext('2d')
+        renderEntry(baseCtx, BOUNDS, evicted)
       }
-    },100)
-  } 
+      if (lastChange === 'commit') {
+        previousSnapshotRef.current = snapshot
+        return
+      }
+      replaySnapshot(snapshot)
+      previousSnapshotRef.current = snapshot
+    } catch (error) {
+      // Do not loop if replaying a restored snapshot fails as well.
+      if (lastChange !== 'restore') {
+        dispatch(restoreHistory(previousSnapshotRef.current))
+      }
+    }
+  },[history.version])
 
+  const handleReset=()=>{
+    try {
+      dispatch(clearCanvas())
+      setErrorMessage('')
+    } catch (error) {
+      setErrorMessage(CLEAR_ERROR_MESSAGE)
+    }
+  }
+  const handlePointerDown=(event) =>{
+    const x = event.nativeEvent ? event.nativeEvent.offsetX : event.offsetX
+    const y = event.nativeEvent ? event.nativeEvent.offsetY : event.offsetY
+    const stroke = { type: 'stroke', points: [], brushSize, brushColor, tool: activeTool }
+    strokeRef.current = stroke
+    dispatch(beginStroke())
+    if (isFinitePoint(x, y)) {
+      const point = { x, y }
+      stroke.points.push(point)
+      const ctx = canvasRef.current.getContext('2d')
+      renderDot(ctx, point, stroke.brushSize, getStrokeColor(stroke.tool, stroke.brushColor))
+    }
+  }
+  const handlePointerMove=(event) =>{
+    const stroke = strokeRef.current
+    if (!stroke) return
+    const x = event.nativeEvent ? event.nativeEvent.offsetX : event.offsetX
+    const y = event.nativeEvent ? event.nativeEvent.offsetY : event.offsetY
+    if (!isFinitePoint(x, y)) return
+    const point = { x, y }
+    const last = stroke.points[stroke.points.length - 1]
+    stroke.points.push(point)
+    if (last) {
+      const ctx = canvasRef.current.getContext('2d')
+      renderSegment(ctx, BOUNDS, last, point, stroke.brushSize, getStrokeColor(stroke.tool, stroke.brushColor))
+    }
+  }
+  // Ends the stroke on pointer release or pointer leave.
+  const handleStrokeEnd=() =>{
+    const stroke = strokeRef.current
+    strokeRef.current = null
+    if (!stroke || stroke.points.length === 0) {
+      dispatch(cancelStroke())
+      return
+    }
+    if (stroke.points.length > 1) {
+      const ctx = canvasRef.current.getContext('2d')
+      const last = stroke.points[stroke.points.length - 1]
+      renderDot(ctx, last, stroke.brushSize, getStrokeColor(stroke.tool, stroke.brushColor))
+    }
+    dispatch(commitStroke(stroke))
+  }
   return (
     <div style={{
         display:"grid", 
@@ -106,9 +164,10 @@ export default function Home() {
                   }}>
                     <canvas 
                     ref={canvasRef}
-                    onPointerDown={handleMouseDown} 
-                    onPointerUp={handleMouseUp.bind(this,brushSize)} 
-                    onPointerMove={handleMouseMove} 
+                    onPointerDown={handlePointerDown}
+                    onPointerUp={handleStrokeEnd}
+                    onPointerMove={handlePointerMove}
+                    onPointerLeave={handleStrokeEnd}
                     
                     style={{
                       border:"2px solid black", 
@@ -126,6 +185,7 @@ export default function Home() {
                       justifyContent:"center",
                       userSelect:"none"
                     }}>Reset</div>
+                    {errorMessage ? <div role="alert" style={{color:"red"}}>{errorMessage}</div> : null}
                   </div>
               </div>
     </div>

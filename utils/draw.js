@@ -72,3 +72,49 @@ export function clipStrokeSegment(bounds, fromPoint, toPoint) {
     },
   }
 }
+
+// --- Stroke rendering helpers (shared by live drawing and history replay) ---
+
+// Fills a circle of diameter `size` at `point`.
+export function renderDot(ctx, point, size, color) {
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.arc(point.x, point.y, size * 0.5, 0, 2 * Math.PI)
+  ctx.fill()
+}
+
+// Draws the segment from `from` to `to`, clipped to the canvas bounds.
+export function renderSegment(ctx, bounds, from, to, size, color) {
+  const clipped = clipStrokeSegment(bounds, from, to)
+  if (clipped === null) return
+  ctx.lineWidth = size
+  ctx.strokeStyle = color
+  ctx.beginPath()
+  ctx.moveTo(clipped.from.x, clipped.from.y)
+  ctx.lineTo(clipped.to.x, clipped.to.y)
+  ctx.stroke()
+}
+
+// Draws a recorded stroke. Size, color and tool come only from the record.
+export function renderStroke(ctx, bounds, stroke) {
+  const { points, brushSize, brushColor, tool } = stroke
+  if (!points || points.length === 0) return
+  const color = getStrokeColor(tool, brushColor)
+  renderDot(ctx, points[0], brushSize, color)
+  for (let i = 1; i < points.length; i++) {
+    renderSegment(ctx, bounds, points[i - 1], points[i], brushSize, color)
+  }
+  if (points.length > 1) {
+    renderDot(ctx, points[points.length - 1], brushSize, color)
+  }
+}
+
+// Draws a history entry: a stroke, or a clear marker (fills the background).
+export function renderEntry(ctx, bounds, entry) {
+  if (entry.type === 'clear') {
+    ctx.fillStyle = BACKGROUND_COLOR
+    ctx.fillRect(0, 0, bounds.width, bounds.height)
+    return
+  }
+  renderStroke(ctx, bounds, entry)
+}
