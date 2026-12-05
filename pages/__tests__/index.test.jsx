@@ -6,8 +6,8 @@ import fs from 'fs'
 import path from 'path'
 import { render, fireEvent, createEvent, cleanup, act } from '@testing-library/react'
 import Home from '../index'
-import { commitStroke, undo } from '../../redux/actions/historyActions'
-import { setActiveTool, setBrushColor } from '../../redux/actions/brushActions'
+import { commitStroke, undo, redo } from '../../redux/actions/historyActions'
+import { setActiveTool, setBrushColor, setBrushSize } from '../../redux/actions/brushActions'
 import { CLEAR_CANVAS, RESTORE_HISTORY } from '../../redux/types'
 import { Provider } from 'react-redux'
 import { createStore } from 'redux'
@@ -58,6 +58,7 @@ function createFakeCtx() {
     arc: jest.fn(),
     fill: jest.fn(),
     drawImage: jest.fn(),
+    clearRect: jest.fn(),
   }
   return ctx
 }
@@ -218,3 +219,155 @@ describe('undo-redo page behavior', () => {
   })
 })
 
+
+describe('eraser outline overlay wiring', () => {
+  let mainCtx
+  let overlayCtx
+  let overlayCanvas
+  const drawingMethods = ['fillRect', 'beginPath', 'moveTo', 'lineTo', 'stroke', 'arc', 'fill', 'drawImage', 'clearRect']
+  const clearCalls = (ctx) => {
+    drawingMethods.forEach((m) => ctx[m].mockClear())
+    ctx.fillRectCalls.length = 0
+  }
+  const callsOf = (ctx) => Object.fromEntries(drawingMethods.map((m) => [m, ctx[m].mock.calls]))
+  const TWO_PI = 2 * Math.PI
+
+  // Each canvas gets its own context: #myCanvas, the overlay, and the offscreen canvases.
+  beforeEach(() => {
+    mainCtx = createFakeCtx()
+    overlayCtx = createFakeCtx()
+    const offscreenCtxs = new Map()
+    HTMLCanvasElement.prototype.getContext.mockImplementation(function () {
+      if (this.id === 'myCanvas') return mainCtx
+      if (this.getAttribute('data-testid') === 'outline-overlay') return overlayCtx
+      if (!offscreenCtxs.has(this)) offscreenCtxs.set(this, createFakeCtx())
+      return offscreenCtxs.get(this)
+    })
+  })
+
+  const setup = (state, withHook = false) => {
+    mockBrushState = state
+    const view = withHook ? renderWithDispatchHook() : renderHome()
+    const main = view.container.querySelector('#myCanvas')
+    overlayCanvas = view.getByTestId('outline-overlay')
+    return { ...view, main }
+  }
+  const eraserState = { brushSize: 20, brushColor: '#ff0000', activeTool: 'eraser' }
+
+  test('overlay exists, ignores pointer events, and matches #myCanvas size (2.5, 3.5)', () => {
+    const { main } = setup(eraserState)
+    expect(overlayCanvas).not.toBeNull()
+    expect(overlayCanvas.style.pointerEvents).toBe('none')
+    expect(overlayCanvas.width).toBe(main.width)
+    expect(overlayCanvas.height).toBe(main.height)
+    expect(overlayCanvas.style.width).toBe(main.style.width)
+    expect(overlayCanvas.style.height).toBe(main.style.height)
+  })
+
+  test('pointer moves in eraser mode draw an outline on the overlay only (1.6, 3.3)', () => {
+    const { main } = setup(eraserState)
+    clearCalls(mainCtx)
+    clearCalls(overlayCtx)
+    pointer(main, 'pointerMove', 50, 60)
+    pointer(main, 'pointerMove', 70, 80)
+    expect(overlayCtx.arc).toHaveBeenLastCalledWith(70, 80, 10, 0, TWO_PI)
+    expect(overlayCtx.stroke).toHaveBeenCalledTimes(2)
+    expect(overlayCtx.fill).not.toHaveBeenCalled()
+    const main_ = callsOf(mainCtx)
+    drawingMethods.forEach((m) => expect(main_[m]).toEqual([]))
+  })
+
+  test('pointer moves dispatch nothing and leave brush state unchanged (3.1, 3.6)', () => {
+    const { main, store, seen } = setup(eraserState, true)
+    const brushBefore = store.getState().brush
+    const historyBefore = store.getState().history
+    const dispatchesBefore = seen.length
+    pointer(main, 'pointerEnter', 5, 5)
+    pointer(main, 'pointerMove', 10, 10)
+    pointer(main, 'pointerMove', 20, 30)
+    expect(seen.length).toBe(dispatchesBefore)
+    expect(store.getState().brush).toBe(brushBefore)
+    expect(store.getState().history).toBe(historyBefore)
+  })
+
+  test('switching tool repaints the overlay without a pointer event (2.4)', () => {
+    const { main, store } = setup({ ...eraserState, activeTool: 'brush' })
+    pointer(main, 'pointerMove', 40, 45)
+    expect(overlayCtx.arc).not.toHaveBeenCalled()
+    act(() => {
+      store.dispatch(setActiveTool('eraser'))
+    })
+    expect(overlayCtx.arc).toHaveBeenLastCalledWith(40, 45, 10, 0, TWO_PI)
+    clearCalls(overlayCtx)
+    act(() => {
+      store.dispatch(setActiveTool('brush'))
+    })
+    expect(overlayCtx.clearRect).toHaveBeenCalledTimes(1)
+    expect(overlayCtx.arc).not.toHaveBeenCalled()
+  })
+
+  test('changing brush size repaints the overlay without a pointer event (2.4)', () => {
+    const { main, store } = setup(eraserState)
+    pointer(main, 'pointerMove', 40, 45)
+    overlayCtx.arc.mockClear()
+    act(() => {
+      store.dispatch(setBrushSize(50))
+    })
+    expect(overlayCtx.arc).toHaveBeenLastCalledWith(40, 45, 25, 0, TWO_PI)
+  })
+
+  test('erasing issues the same main-canvas calls as a plain stroke (3.4)', () => {
+    const { main } = setup(eraserState)
+    clearCalls(mainCtx)
+    pointer(main, 'pointerMove', 1, 1) // hover before pressing
+    pointer(main, 'pointerDown', 10, 10)
+    pointer(main, 'pointerMove', 20, 20)
+    pointer(main, 'pointerUp', 20, 20)
+    expect(callsOf(mainCtx)).toEqual({
+      fillRect: [],
+      beginPath: [[], [], []],
+      moveTo: [[10, 10]],
+      lineTo: [[20, 20]],
+      stroke: [[]],
+      arc: [[10, 10, 10, 0, TWO_PI], [20, 20, 10, 0, TWO_PI]],
+      fill: [[], []],
+      drawImage: [],
+      clearRect: [],
+    })
+  })
+
+  test('undo and redo each redraw the main canvas with a single drawImage (3.4)', () => {
+    const { main, store } = setup(eraserState)
+    pointer(main, 'pointerDown', 10, 10)
+    pointer(main, 'pointerUp', 10, 10)
+    clearCalls(mainCtx)
+    act(() => {
+      store.dispatch(undo())
+    })
+    expect(callsOf(mainCtx)).toEqual({
+      fillRect: [], beginPath: [], moveTo: [], lineTo: [], stroke: [], arc: [], fill: [],
+      drawImage: [[expect.anything(), 0, 0]],
+      clearRect: [],
+    })
+    clearCalls(mainCtx)
+    act(() => {
+      store.dispatch(redo())
+    })
+    expect(mainCtx.drawImage).toHaveBeenCalledTimes(1)
+    expect(mainCtx.fillRect).not.toHaveBeenCalled()
+    expect(mainCtx.clearRect).not.toHaveBeenCalled()
+  })
+
+  test('Reset fills the full main canvas once and nothing else (3.4)', () => {
+    const { getByText, main } = setup(eraserState)
+    pointer(main, 'pointerDown', 10, 10)
+    pointer(main, 'pointerUp', 10, 10)
+    clearCalls(mainCtx)
+    fireEvent.click(getByText('Reset'))
+    // The clear is replayed on the scratch canvas, then copied once to the main canvas.
+    expect(mainCtx.drawImage).toHaveBeenCalledTimes(1)
+    expect(mainCtx.fillRect).not.toHaveBeenCalled()
+    expect(mainCtx.clearRect).not.toHaveBeenCalled()
+    expect(mainCtx.arc).not.toHaveBeenCalled()
+  })
+})

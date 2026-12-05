@@ -3,6 +3,7 @@ import Toolbar from '../components/toolbar/Toolbar';
 import { useSelector, useDispatch } from 'react-redux'
 import { BACKGROUND_COLOR, getStrokeColor, renderDot, renderSegment, renderEntry } from '../utils/draw'
 import { getReplayPlan } from '../utils/history'
+import { INITIAL_POINTER_STATE, reducePointer, getOutlineShape, drawOutline } from '../utils/outline'
 import { useUndoRedoShortcuts } from '../hooks/useUndoRedoShortcuts'
 import { beginStroke, commitStroke, cancelStroke, clearCanvas, restoreHistory } from '../redux/actions/historyActions'
 
@@ -26,6 +27,8 @@ const isFinitePoint = (x, y) => Number.isFinite(x) && Number.isFinite(y)
 export default function Home() {
   const dispatch = useDispatch()
   const canvasRef = useRef(null)
+  const overlayRef = useRef(null)
+  const pointerRef = useRef(INITIAL_POINTER_STATE)
   const baseRef = useRef(null)
   const workRef = useRef(null)
   // The stroke being drawn: style captured at press time plus its points.
@@ -44,6 +47,10 @@ export default function Home() {
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = BACKGROUND_COLOR;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (overlayRef.current) {
+      overlayRef.current.width = CANVAS_WIDTH
+      overlayRef.current.height = CANVAS_HEIGHT
+    }
     baseRef.current = createOffscreenCanvas()
     workRef.current = createOffscreenCanvas()
   },[])
@@ -104,9 +111,30 @@ export default function Home() {
       setErrorMessage(CLEAR_ERROR_MESSAGE)
     }
   }
+  // Draws the eraser outline on the overlay canvas. Never affects drawing.
+  const paintOutline = () => {
+    try {
+      const overlay = overlayRef.current
+      if (!overlay) return
+      const ctx = overlay.getContext('2d')
+      if (!ctx) return
+      const rect = overlay.getBoundingClientRect()
+      const scale = rect && overlay.width ? rect.width / overlay.width : 1
+      const shape = getOutlineShape({ activeTool, brushSize, pointer: pointerRef.current, scale })
+      drawOutline(ctx, { width: overlay.width, height: overlay.height }, shape)
+    } catch (error) {
+      // An overlay failure must not break drawing.
+    }
+  }
+  useEffect(()=>{
+    paintOutline()
+  },[brushSize, activeTool])
+
   const handlePointerDown=(event) =>{
     const x = event.nativeEvent ? event.nativeEvent.offsetX : event.offsetX
     const y = event.nativeEvent ? event.nativeEvent.offsetY : event.offsetY
+    pointerRef.current = reducePointer(pointerRef.current, { type: 'down', x, y })
+    paintOutline()
     const stroke = { type: 'stroke', points: [], brushSize, brushColor, tool: activeTool }
     strokeRef.current = stroke
     dispatch(beginStroke())
@@ -119,9 +147,11 @@ export default function Home() {
   }
   const handlePointerMove=(event) =>{
     const stroke = strokeRef.current
-    if (!stroke) return
     const x = event.nativeEvent ? event.nativeEvent.offsetX : event.offsetX
     const y = event.nativeEvent ? event.nativeEvent.offsetY : event.offsetY
+    pointerRef.current = reducePointer(pointerRef.current, { type: 'move', x, y })
+    paintOutline()
+    if (!stroke) return
     if (!isFinitePoint(x, y)) return
     const point = { x, y }
     const last = stroke.points[stroke.points.length - 1]
@@ -146,6 +176,21 @@ export default function Home() {
     }
     dispatch(commitStroke(stroke))
   }
+  const handlePointerEnter=(event) =>{
+    const x = event.nativeEvent ? event.nativeEvent.offsetX : event.offsetX
+    const y = event.nativeEvent ? event.nativeEvent.offsetY : event.offsetY
+    pointerRef.current = reducePointer(pointerRef.current, { type: 'enter', x, y })
+    paintOutline()
+  }
+  const handlePointerUp=() =>{
+    handleStrokeEnd()
+    pointerRef.current = reducePointer(pointerRef.current, { type: 'up' })
+  }
+  const handlePointerLeave=() =>{
+    handleStrokeEnd()
+    pointerRef.current = reducePointer(pointerRef.current, { type: 'leave' })
+    paintOutline()
+  }
   return (
     <div style={{
         display:"grid", 
@@ -162,12 +207,18 @@ export default function Home() {
                     display:'flex',
                     flexDirection:"column"
                   }}>
+                    <div style={{
+                      position:'relative',
+                      width:'704px',
+                      height:'504px'
+                    }}>
                     <canvas 
                     ref={canvasRef}
                     onPointerDown={handlePointerDown}
-                    onPointerUp={handleStrokeEnd}
+                    onPointerUp={handlePointerUp}
                     onPointerMove={handlePointerMove}
-                    onPointerLeave={handleStrokeEnd}
+                    onPointerEnter={handlePointerEnter}
+                    onPointerLeave={handlePointerLeave}
                     
                     style={{
                       border:"2px solid black", 
@@ -176,6 +227,18 @@ export default function Home() {
                       cursor:'pointer'
                     }} 
                     id="myCanvas"/>
+                    <canvas
+                    ref={overlayRef}
+                    data-testid="outline-overlay"
+                    style={{
+                      position:'absolute',
+                      top:'2px',
+                      left:'2px',
+                      width:'700px',
+                      height:'500px',
+                      pointerEvents:'none'
+                    }}/>
+                    </div>
                     <div onClick={handleReset} style={{
                       width:"100%",
                       height:"20px",
