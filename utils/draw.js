@@ -86,13 +86,16 @@ export function renderDot(ctx, point, size, color) {
 // Draws the segment from `from` to `to`, clipped to the canvas bounds.
 export function renderSegment(ctx, bounds, from, to, size, color) {
   const clipped = clipStrokeSegment(bounds, from, to)
-  if (clipped === null) return
-  ctx.lineWidth = size
-  ctx.strokeStyle = color
-  ctx.beginPath()
-  ctx.moveTo(clipped.from.x, clipped.from.y)
-  ctx.lineTo(clipped.to.x, clipped.to.y)
-  ctx.stroke()
+  if (clipped !== null) {
+    ctx.lineWidth = size
+    ctx.strokeStyle = color
+    ctx.beginPath()
+    ctx.moveTo(clipped.from.x, clipped.from.y)
+    ctx.lineTo(clipped.to.x, clipped.to.y)
+    ctx.stroke()
+  }
+  // Join disc at the true (unclipped) end point fills the wedge between segments.
+  renderDot(ctx, to, size, color)
 }
 
 // Draws a recorded stroke. Size, color and tool come only from the record.
