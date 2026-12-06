@@ -5,7 +5,7 @@ import React from 'react'
 import fs from 'fs'
 import path from 'path'
 import { render, fireEvent, createEvent, cleanup, act } from '@testing-library/react'
-import Home from '../index'
+import Home from '../../pages/index'
 import { commitStroke, undo, redo } from '../../redux/actions/historyActions'
 import { setActiveTool, setBrushColor, setBrushSize } from '../../redux/actions/brushActions'
 import { CLEAR_CANVAS, RESTORE_HISTORY } from '../../redux/types'
@@ -136,7 +136,7 @@ describe('canvas page background handling', () => {
   })
 
   test('BACKGROUND_COLOR is the only background literal in page and getStrokeColor', () => {
-    const pageSrc = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8')
+    const pageSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'pages', 'index.js'), 'utf8')
     const drawSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'utils', 'draw.js'), 'utf8')
 
     // Page: fill/Reset reference the constant and contain no hard-coded white.
