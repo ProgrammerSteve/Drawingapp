@@ -6,6 +6,7 @@ import {
   REDO,
   CLEAR_CANVAS,
   RESTORE_HISTORY,
+  COMMIT_FILL,
 } from '../types'
 
 export const beginStroke=()=>({
@@ -36,4 +37,9 @@ export const clearCanvas=()=>({
 export const restoreHistory=(snapshot)=>({
   type: RESTORE_HISTORY,
   payload: snapshot,
+})
+
+export const commitFill=(entry)=>({
+  type: COMMIT_FILL,
+  payload: entry,
 })

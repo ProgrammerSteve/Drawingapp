@@ -1,10 +1,12 @@
 import { validateBrushSize } from './draw'
 
+export { isValidFillEntry, validateFillEntry } from './fill'
+
 const VALID_TOOLS = ['brush', 'eraser']
 
 // Returns which entries must be drawn, and whether the base image is the
 // starting surface, to display the given history state.
-// A 'clear' marker blanks the surface, so only strokes after the last marker count.
+// A 'clear' marker blanks the surface, so only strokes and fills after the last marker count.
 export function getReplayPlan({ undoStack, baseHasContent }) {
   let lastClear = -1
   for (let i = undoStack.length - 1; i >= 0; i--) {
@@ -18,7 +20,7 @@ export function getReplayPlan({ undoStack, baseHasContent }) {
   }
   return {
     useBase: false,
-    entries: undoStack.slice(lastClear + 1).filter((e) => e && e.type === 'stroke'),
+    entries: undoStack.slice(lastClear + 1).filter((e) => e && (e.type === 'stroke' || e.type === 'fill')),
   }
 }
 

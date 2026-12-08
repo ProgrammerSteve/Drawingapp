@@ -6,8 +6,12 @@ import {
   REDO,
   CLEAR_CANVAS,
   RESTORE_HISTORY,
+  COMMIT_FILL,
 } from '../types'
 import { isValidStroke, isCanvasBlank } from '../../utils/history'
+import { isValidFillEntry } from '../../utils/fill'
+
+const FILL_BOUNDS = { width: 700, height: 500 }
 
 export const HISTORY_LIMIT = 50
 
@@ -54,6 +58,11 @@ export default function historyReducer(state = initialHistoryState, action) {
         // Invalid stroke: stacks stay as they are, but the stroke has ended.
         return state.strokeActive ? { ...state, strokeActive: false } : state
       }
+      return pushEntry(state, action.payload, 'commit')
+    }
+
+    case COMMIT_FILL: {
+      if (state.strokeActive || !isValidFillEntry(action.payload, FILL_BOUNDS)) return state
       return pushEntry(state, action.payload, 'commit')
     }
 

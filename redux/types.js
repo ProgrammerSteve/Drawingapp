@@ -8,3 +8,4 @@ export const UNDO="UNDO";
 export const REDO="REDO";
 export const CLEAR_CANVAS="CLEAR_CANVAS";
 export const RESTORE_HISTORY="RESTORE_HISTORY";
+export const COMMIT_FILL="COMMIT_FILL";

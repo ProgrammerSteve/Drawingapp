@@ -1,3 +1,5 @@
+import { applyFill, isValidFillEntry } from './fill'
+
 export const draw = (ctx, frameCount) => {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
   ctx.fillStyle = '#000000'
@@ -7,6 +9,10 @@ export const draw = (ctx, frameCount) => {
 }
 
 export const BACKGROUND_COLOR = '#ffffff'
+
+export const CANVAS_WIDTH = 700
+export const CANVAS_HEIGHT = 500
+export const CANVAS_BOUNDS = { width: CANVAS_WIDTH, height: CANVAS_HEIGHT }
 
 const MIN_BRUSH_SIZE = 1
 const MAX_BRUSH_SIZE = 100
@@ -112,12 +118,25 @@ export function renderStroke(ctx, bounds, stroke) {
   }
 }
 
-// Draws a history entry: a stroke, or a clear marker (fills the background).
+// Draws a history entry: a stroke, a fill, or a clear marker (fills the background).
+// Unknown entry types are ignored.
 export function renderEntry(ctx, bounds, entry) {
+  if (!entry) return
   if (entry.type === 'clear') {
     ctx.fillStyle = BACKGROUND_COLOR
     ctx.fillRect(0, 0, bounds.width, bounds.height)
     return
   }
-  renderStroke(ctx, bounds, entry)
+  if (entry.type === 'fill') {
+    if (!isValidFillEntry(entry, bounds)) return
+    try {
+      applyFill(ctx, bounds, entry)
+    } catch (e) {
+      // A failing fill must not break replay.
+    }
+    return
+  }
+  if (entry.type === 'stroke') {
+    renderStroke(ctx, bounds, entry)
+  }
 }

@@ -26,7 +26,7 @@ export default function(state = initialState, action){
         }
         case SET_ACTIVE_TOOL: {
             const tool = action.payload
-            if ((tool !== 'brush' && tool !== 'eraser') || tool === state.activeTool) {
+            if ((tool !== 'brush' && tool !== 'eraser' && tool !== 'fill') || tool === state.activeTool) {
                 return state
             }
             if (tool === 'eraser') {
@@ -36,9 +36,16 @@ export default function(state = initialState, action){
                     savedBrushColor:state.brushColor,
                 }
             }
+            if (state.activeTool !== 'eraser') {
+                // brush <-> fill: colors unchanged
+                return {
+                    ...state,
+                    activeTool:tool,
+                }
+            }
             return {
                 ...state,
-                activeTool:'brush',
+                activeTool:tool,
                 brushColor:state.savedBrushColor ?? state.brushColor,
                 savedBrushColor:null,
             }
