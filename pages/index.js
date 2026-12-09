@@ -1,16 +1,22 @@
 import React, { useEffect, useState, useRef } from 'react'
 import Toolbar from '../components/toolbar/Toolbar';
 import { useSelector, useDispatch } from 'react-redux'
-import { BACKGROUND_COLOR, getStrokeColor, renderDot, renderSegment, renderEntry } from '../utils/draw'
+import { BACKGROUND_COLOR, CANVAS_WIDTH, CANVAS_HEIGHT, CANVAS_BOUNDS, getStrokeColor, renderDot, renderSegment, renderEntry } from '../utils/draw'
 import { getReplayPlan } from '../utils/history'
+import { applyFill, validateFillEntry, InvalidColorError } from '../utils/fill'
 import { INITIAL_POINTER_STATE, reducePointer, getOutlineShape, drawOutline } from '../utils/outline'
 import { useUndoRedoShortcuts } from '../hooks/useUndoRedoShortcuts'
-import { beginStroke, commitStroke, cancelStroke, clearCanvas, restoreHistory } from '../redux/actions/historyActions'
+import { beginStroke, commitStroke, cancelStroke, clearCanvas, restoreHistory, commitFill } from '../redux/actions/historyActions'
 
-const CANVAS_WIDTH = 700
-const CANVAS_HEIGHT = 500
-const BOUNDS = { width: CANVAS_WIDTH, height: CANVAS_HEIGHT }
+const BOUNDS = CANVAS_BOUNDS
 const CLEAR_ERROR_MESSAGE = 'The canvas could not be cleared.'
+const FILL_ERROR_MESSAGE = 'The fill failed.'
+const FILL_COLOR_ERROR_MESSAGE = 'The color is invalid.'
+
+const BUCKET_SVG = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>" +
+  "<path d='M4 14l7-9 8 8-7 9z' fill='white' stroke='black' stroke-width='2' stroke-linejoin='round'/>" +
+  "<path d='M20 16c1 2 2 3 2 4a2 2 0 0 1-4 0c0-1 1-2 2-4z' fill='black'/></svg>"
+const FILL_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(BUCKET_SVG)}") 4 24, crosshair`
 
 const createOffscreenCanvas = () => {
   const canvas = document.createElement('canvas')
@@ -130,11 +136,37 @@ export default function Home() {
     paintOutline()
   },[brushSize, activeTool])
 
+  // Fill path: validate, back up pixels, fill, then commit to history.
+  const handleFill = (x, y) => {
+    if (!isFinitePoint(x, y)) return
+    const entry = { type: 'fill', x, y, color: brushColor }
+    if (!validateFillEntry(entry, CANVAS_BOUNDS).valid) return
+    const ctx = canvasRef.current.getContext('2d')
+    let backup = null
+    try {
+      backup = ctx.getImageData(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT)
+      const changed = applyFill(ctx, CANVAS_BOUNDS, entry)
+      if (changed > 0) dispatch(commitFill(entry))
+      setErrorMessage('')
+    } catch (error) {
+      try {
+        if (backup) ctx.putImageData(backup, 0, 0)
+      } catch (restoreError) {
+        // Nothing more can be done if the restore fails too.
+      }
+      setErrorMessage(error instanceof InvalidColorError ? FILL_COLOR_ERROR_MESSAGE : FILL_ERROR_MESSAGE)
+    }
+  }
+
   const handlePointerDown=(event) =>{
     const x = event.nativeEvent ? event.nativeEvent.offsetX : event.offsetX
     const y = event.nativeEvent ? event.nativeEvent.offsetY : event.offsetY
     pointerRef.current = reducePointer(pointerRef.current, { type: 'down', x, y })
     paintOutline()
+    if (activeTool === 'fill') {
+      if (event.button === undefined || event.button === 0) handleFill(x, y)
+      return
+    }
     const stroke = { type: 'stroke', points: [], brushSize, brushColor, tool: activeTool }
     strokeRef.current = stroke
     dispatch(beginStroke())
@@ -224,7 +256,7 @@ export default function Home() {
                       border:"2px solid black", 
                       width:'700px',
                       height:'500px',
-                      cursor:'pointer'
+                      cursor: activeTool === 'fill' ? FILL_CURSOR : 'pointer'
                     }} 
                     id="myCanvas"/>
                     <canvas

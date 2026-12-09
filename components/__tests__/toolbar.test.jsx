@@ -42,6 +42,46 @@ describe('Toolbar', () => {
   })
 })
 
+describe('Toolbar fill control', () => {
+  test('renders exactly one fill control with accessible name "fill tool"', () => {
+    const { container, getByRole } = renderToolbar('brush')
+    expect(container.querySelectorAll('[data-tool="fill"]')).toHaveLength(1)
+    expect(getByRole('button', { name: 'fill tool' }).getAttribute('data-tool')).toBe('fill')
+  })
+
+  test.each(['brush', 'eraser', 'fill'])('aria-pressed is true only for the %s control when active', (activeTool) => {
+    const { container } = renderToolbar(activeTool)
+    ;['brush', 'eraser', 'fill'].forEach((tool) => {
+      const el = container.querySelector(`[data-tool="${tool}"]`)
+      expect(el.getAttribute('aria-pressed')).toBe(String(tool === activeTool))
+    })
+    expect(container.querySelector('.active').getAttribute('data-tool')).toBe(activeTool)
+  })
+
+  test('clicking the fill control activates it', () => {
+    const { container, store } = renderToolbar('brush')
+    fireEvent.click(container.querySelector('[data-tool="fill"]'))
+    expect(store.getState().brush.activeTool).toBe('fill')
+    expect(container.querySelector('[data-tool="fill"]').getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('[data-tool="brush"]').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  test.each(['Enter', ' '])('key %j on the fill control activates it', (key) => {
+    const { container, store } = renderToolbar('eraser')
+    const fill = container.querySelector('[data-tool="fill"]')
+    expect(fill.getAttribute('tabindex')).toBe('0')
+    fireEvent.keyDown(fill, { key })
+    expect(store.getState().brush.activeTool).toBe('fill')
+  })
+
+  test('re-clicking the active fill control keeps it active', () => {
+    const { container, store } = renderToolbar('fill')
+    fireEvent.click(container.querySelector('[data-tool="fill"]'))
+    expect(store.getState().brush.activeTool).toBe('fill')
+    expect(container.querySelector('[data-tool="fill"]').getAttribute('aria-pressed')).toBe('true')
+  })
+})
+
 describe('Toolbar undo/redo buttons', () => {
   const stroke = { type: 'stroke', points: [{ x: 1, y: 1 }], brushSize: 5, brushColor: '#000000', tool: 'brush' }
 
