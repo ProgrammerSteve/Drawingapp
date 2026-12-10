@@ -1,4 +1,5 @@
 import { applyFill, isValidFillEntry } from './fill'
+import { renderEllipse, isValidEllipseEntry } from './ellipse'
 
 export const draw = (ctx, frameCount) => {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
@@ -15,7 +16,7 @@ export const CANVAS_HEIGHT = 500
 export const CANVAS_BOUNDS = { width: CANVAS_WIDTH, height: CANVAS_HEIGHT }
 
 const MIN_BRUSH_SIZE = 1
-const MAX_BRUSH_SIZE = 100
+export const MAX_BRUSH_SIZE = 100
 
 // Returns the parsed integer if rawValue is an integer in [1, 100], else null.
 export function validateBrushSize(rawValue) {
@@ -118,7 +119,7 @@ export function renderStroke(ctx, bounds, stroke) {
   }
 }
 
-// Draws a history entry: a stroke, a fill, or a clear marker (fills the background).
+// Draws a history entry: a stroke, a fill, an ellipse, or a clear marker (fills the background).
 // Unknown entry types are ignored.
 export function renderEntry(ctx, bounds, entry) {
   if (!entry) return
@@ -133,6 +134,15 @@ export function renderEntry(ctx, bounds, entry) {
       applyFill(ctx, bounds, entry)
     } catch (e) {
       // A failing fill must not break replay.
+    }
+    return
+  }
+  if (entry.type === 'ellipse') {
+    if (!isValidEllipseEntry(entry, bounds, MAX_BRUSH_SIZE)) return
+    try {
+      renderEllipse(ctx, bounds, entry)
+    } catch (e) {
+      // A failing ellipse must not break replay.
     }
     return
   }

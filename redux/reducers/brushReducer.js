@@ -8,6 +8,8 @@ const initialState = {
     savedBrushColor:null,
 }
 
+const TOOLS = ['brush', 'eraser', 'fill', 'ellipse']
+
 export default function(state = initialState, action){
     switch(action.type){
         case SET_BRUSH_COLOR:
@@ -26,7 +28,7 @@ export default function(state = initialState, action){
         }
         case SET_ACTIVE_TOOL: {
             const tool = action.payload
-            if ((tool !== 'brush' && tool !== 'eraser' && tool !== 'fill') || tool === state.activeTool) {
+            if (!TOOLS.includes(tool) || tool === state.activeTool) {
                 return state
             }
             if (tool === 'eraser') {
@@ -37,7 +39,7 @@ export default function(state = initialState, action){
                 }
             }
             if (state.activeTool !== 'eraser') {
-                // brush <-> fill: colors unchanged
+                // moves between non-eraser tools: colors unchanged
                 return {
                     ...state,
                     activeTool:tool,

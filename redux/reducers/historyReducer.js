@@ -7,8 +7,10 @@ import {
   CLEAR_CANVAS,
   RESTORE_HISTORY,
   COMMIT_FILL,
+  COMMIT_ELLIPSE,
 } from '../types'
-import { isValidStroke, isCanvasBlank } from '../../utils/history'
+import { isValidStroke, isCanvasBlank, isValidEllipseEntry } from '../../utils/history'
+import { CANVAS_BOUNDS, MAX_BRUSH_SIZE } from '../../utils/draw'
 import { isValidFillEntry } from '../../utils/fill'
 
 const FILL_BOUNDS = { width: 700, height: 500 }
@@ -63,6 +65,13 @@ export default function historyReducer(state = initialHistoryState, action) {
 
     case COMMIT_FILL: {
       if (state.strokeActive || !isValidFillEntry(action.payload, FILL_BOUNDS)) return state
+      return pushEntry(state, action.payload, 'commit')
+    }
+
+    case COMMIT_ELLIPSE: {
+      if (!isValidEllipseEntry(action.payload, CANVAS_BOUNDS, MAX_BRUSH_SIZE)) {
+        return state.strokeActive ? { ...state, strokeActive: false } : state
+      }
       return pushEntry(state, action.payload, 'commit')
     }
 

@@ -7,6 +7,7 @@ import {
   CLEAR_CANVAS,
   RESTORE_HISTORY,
   COMMIT_FILL,
+  COMMIT_ELLIPSE,
 } from '../types'
 
 export const beginStroke=()=>({
@@ -41,5 +42,10 @@ export const restoreHistory=(snapshot)=>({
 
 export const commitFill=(entry)=>({
   type: COMMIT_FILL,
+  payload: entry,
+})
+
+export const commitEllipse=(entry)=>({
+  type: COMMIT_ELLIPSE,
   payload: entry,
 })
