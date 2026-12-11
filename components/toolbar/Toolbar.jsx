@@ -55,6 +55,25 @@ const Toolbar=()=>{
         <path d="M20 14.5c0 0 2 2.2 2 3.5a2 2 0 11-4 0c0-1.3 2-3.5 2-3.5z" fill="#8ec5f4" stroke="white" strokeWidth="1"/>
       </svg>
     </div>
+    <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={activeTool === 'ellipse'}
+      data-tool="ellipse"
+      className={activeTool === 'ellipse' ? 'active' : ''}
+      onClick={() => dispatch(setActiveTool('ellipse'))}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+          e.preventDefault()
+          dispatch(setActiveTool('ellipse'))
+        }
+      }}
+    >
+      <svg width={50} height={50} viewBox="0 0 24 24" role="img" aria-label="ellipse tool">
+        <title>ellipse tool</title>
+        <ellipse cx="12" cy="12" rx="9" ry="6" fill="none" stroke="white" strokeWidth="2"/>
+      </svg>
+    </div>
     <HistoryButtons>
       <button type="button" aria-label="Undo" disabled={!undoEnabled} onClick={() => dispatch(undo())}>Undo</button>
       <button type="button" aria-label="Redo" disabled={!redoEnabled} onClick={() => dispatch(redo())}>Redo</button>

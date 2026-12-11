@@ -1,22 +1,25 @@
 import React, { useEffect, useState, useRef } from 'react'
 import Toolbar from '../components/toolbar/Toolbar';
 import { useSelector, useDispatch } from 'react-redux'
-import { BACKGROUND_COLOR, CANVAS_WIDTH, CANVAS_HEIGHT, CANVAS_BOUNDS, getStrokeColor, renderDot, renderSegment, renderEntry } from '../utils/draw'
+import { BACKGROUND_COLOR, CANVAS_WIDTH, CANVAS_HEIGHT, CANVAS_BOUNDS, MAX_BRUSH_SIZE, getStrokeColor, renderDot, renderSegment, renderEntry } from '../utils/draw'
+import { constrainPoint, makeEllipseEntry, renderEllipse, isValidEllipseEntry } from '../utils/ellipse'
 import { getReplayPlan } from '../utils/history'
 import { applyFill, validateFillEntry, InvalidColorError } from '../utils/fill'
 import { INITIAL_POINTER_STATE, reducePointer, getOutlineShape, drawOutline } from '../utils/outline'
 import { useUndoRedoShortcuts } from '../hooks/useUndoRedoShortcuts'
-import { beginStroke, commitStroke, cancelStroke, clearCanvas, restoreHistory, commitFill } from '../redux/actions/historyActions'
+import { beginStroke, commitStroke, cancelStroke, clearCanvas, restoreHistory, commitFill, commitEllipse } from '../redux/actions/historyActions'
 
 const BOUNDS = CANVAS_BOUNDS
 const CLEAR_ERROR_MESSAGE = 'The canvas could not be cleared.'
 const FILL_ERROR_MESSAGE = 'The fill failed.'
+const ELLIPSE_ERROR_MESSAGE = 'The ellipse failed.'
 const FILL_COLOR_ERROR_MESSAGE = 'The color is invalid.'
 
 const BUCKET_SVG = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>" +
   "<path d='M4 14l7-9 8 8-7 9z' fill='white' stroke='black' stroke-width='2' stroke-linejoin='round'/>" +
   "<path d='M20 16c1 2 2 3 2 4a2 2 0 0 1-4 0c0-1 1-2 2-4z' fill='black'/></svg>"
 const FILL_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(BUCKET_SVG)}") 4 24, crosshair`
+const CANVAS_CURSORS = { fill: FILL_CURSOR, ellipse: 'crosshair', brush: 'pointer', eraser: 'pointer' }
 
 const createOffscreenCanvas = () => {
   const canvas = document.createElement('canvas')
@@ -43,6 +46,10 @@ export default function Home() {
   const [errorMessage, setErrorMessage] = useState('')
   const {brushSize,brushColor,activeTool} = useSelector(state => state.brush)
   const history = useSelector(state => state.history)
+  const dragRef = useRef(null)
+  const shiftRef = useRef(false)
+  const latestRef = useRef({})
+  latestRef.current = { brushColor, brushSize, activeTool }
 
   useUndoRedoShortcuts()
 
@@ -132,9 +139,26 @@ export default function Home() {
       // An overlay failure must not break drawing.
     }
   }
+  // Chooses between the ellipse preview and the eraser outline.
+  const paintOverlay = () => {
+    const drag = dragRef.current
+    if (!drag) { paintOutline(); return }
+    try {
+      const overlay = overlayRef.current
+      const ctx = overlay && overlay.getContext('2d')
+      if (!ctx) return
+      ctx.clearRect(0, 0, overlay.width, overlay.height)
+      const { brushColor: color, brushSize: size } = latestRef.current
+      const end = constrainPoint(drag.anchor, drag.point, drag.shift)
+      const entry = makeEllipseEntry(drag.anchor, drag.point, drag.shift, color, size)
+      if (entry.x1 !== end.x && entry.y1 !== end.y) renderEllipse(ctx, BOUNDS, entry)
+    } catch (error) {
+      // A preview failure must not end the drag.
+    }
+  }
   useEffect(()=>{
-    paintOutline()
-  },[brushSize, activeTool])
+    paintOverlay()
+  },[brushSize, brushColor, activeTool])
 
   // Fill path: validate, back up pixels, fill, then commit to history.
   const handleFill = (x, y) => {
@@ -162,7 +186,16 @@ export default function Home() {
     const x = event.nativeEvent ? event.nativeEvent.offsetX : event.offsetX
     const y = event.nativeEvent ? event.nativeEvent.offsetY : event.offsetY
     pointerRef.current = reducePointer(pointerRef.current, { type: 'down', x, y })
-    paintOutline()
+    paintOverlay()
+    if (activeTool === 'ellipse') {
+      if (dragRef.current) return
+      if (event.button !== undefined && event.button !== 0) return
+      if (!isFinitePoint(x, y) || x < 0 || y < 0 || x >= CANVAS_WIDTH || y >= CANVAS_HEIGHT) return
+      dragRef.current = { anchor: { x, y }, point: { x, y }, shift: Boolean(event.shiftKey) || shiftRef.current }
+      dispatch(beginStroke())
+      paintOverlay()
+      return
+    }
     if (activeTool === 'fill') {
       if (event.button === undefined || event.button === 0) handleFill(x, y)
       return
@@ -182,7 +215,14 @@ export default function Home() {
     const x = event.nativeEvent ? event.nativeEvent.offsetX : event.offsetX
     const y = event.nativeEvent ? event.nativeEvent.offsetY : event.offsetY
     pointerRef.current = reducePointer(pointerRef.current, { type: 'move', x, y })
-    paintOutline()
+    const drag = dragRef.current
+    if (drag && isFinitePoint(x, y)) {
+      drag.point = { x, y }
+      drag.shift = Boolean(event.shiftKey)
+      paintOverlay()
+      return
+    }
+    paintOverlay()
     if (!stroke) return
     if (!isFinitePoint(x, y)) return
     const point = { x, y }
@@ -212,16 +252,109 @@ export default function Home() {
     const x = event.nativeEvent ? event.nativeEvent.offsetX : event.offsetX
     const y = event.nativeEvent ? event.nativeEvent.offsetY : event.offsetY
     pointerRef.current = reducePointer(pointerRef.current, { type: 'enter', x, y })
-    paintOutline()
+    paintOverlay()
   }
-  const handlePointerUp=() =>{
-    handleStrokeEnd()
+  const clearOverlayPreview = () => {
+    try {
+      const overlay = overlayRef.current
+      const ctx = overlay && overlay.getContext('2d')
+      if (ctx) ctx.clearRect(0, 0, overlay.width, overlay.height)
+    } catch (error) {
+      // A preview failure must not affect the commit.
+    }
+  }
+  // Commits the ellipse on release. Returns true when a drag was handled.
+  const finishEllipseDrag = (event) => {
+    const drag = dragRef.current
+    if (!drag) return false
+    dragRef.current = null
+    const { brushColor: color, brushSize: size } = latestRef.current
+    const x = event && (event.nativeEvent ? event.nativeEvent.offsetX : event.offsetX)
+    const y = event && (event.nativeEvent ? event.nativeEvent.offsetY : event.offsetY)
+    const point = isFinitePoint(x, y) ? { x, y } : drag.point
+    const shift = event && typeof event.shiftKey === 'boolean' ? event.shiftKey : drag.shift
+    const entry = makeEllipseEntry(drag.anchor, point, shift, color, size)
+    clearOverlayPreview()
+    if (!isValidEllipseEntry(entry, BOUNDS, MAX_BRUSH_SIZE)) {
+      dispatch(cancelStroke())
+      return true
+    }
+    const ctx = canvasRef.current.getContext('2d')
+    let backup = null
+    try {
+      backup = ctx.getImageData(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT)
+      renderEllipse(ctx, BOUNDS, entry)
+      dispatch(commitEllipse(entry))
+      setErrorMessage('')
+    } catch (error) {
+      try {
+        if (backup) ctx.putImageData(backup, 0, 0)
+      } catch (restoreError) {
+        // Nothing more can be done if the restore fails too.
+      }
+      dispatch(cancelStroke())
+      setErrorMessage(ELLIPSE_ERROR_MESSAGE)
+    }
+    return true
+  }
+  const cancelEllipseDrag = () => {
+    if (!dragRef.current) return
+    dragRef.current = null
+    clearOverlayPreview()
+    dispatch(cancelStroke())
+  }
+  useEffect(()=>{
+    if (activeTool !== 'ellipse') cancelEllipseDrag()
+  },[activeTool])
+  useEffect(()=>() => cancelEllipseDrag(),[])
+
+  // Listeners register once, so they reach the current functions through a ref.
+  const actionsRef = useRef({})
+  actionsRef.current = { cancelEllipseDrag, paintOverlay }
+  useEffect(()=>{
+    const setShift = (value) => {
+      shiftRef.current = value
+      const drag = dragRef.current
+      if (drag) {
+        drag.shift = value
+        actionsRef.current.paintOverlay()
+      }
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') actionsRef.current.cancelEllipseDrag()
+      else if (event.key === 'Shift') setShift(true)
+    }
+    const handleKeyUp = (event) => {
+      if (event.key === 'Shift') setShift(false)
+    }
+    const handleBlur = () => {
+      shiftRef.current = false
+      if (dragRef.current) dragRef.current.shift = false
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('keyup', handleKeyUp)
+    window.addEventListener('blur', handleBlur)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keyup', handleKeyUp)
+      window.removeEventListener('blur', handleBlur)
+    }
+  },[])
+
+  const handlePointerUp=(event) =>{
+    if (!finishEllipseDrag(event)) handleStrokeEnd()
     pointerRef.current = reducePointer(pointerRef.current, { type: 'up' })
   }
   const handlePointerLeave=() =>{
+    if (dragRef.current) {
+      cancelEllipseDrag()
+      pointerRef.current = reducePointer(pointerRef.current, { type: 'leave' })
+      paintOverlay()
+      return
+    }
     handleStrokeEnd()
     pointerRef.current = reducePointer(pointerRef.current, { type: 'leave' })
-    paintOutline()
+    paintOverlay()
   }
   return (
     <div style={{
@@ -251,12 +384,13 @@ export default function Home() {
                     onPointerMove={handlePointerMove}
                     onPointerEnter={handlePointerEnter}
                     onPointerLeave={handlePointerLeave}
+                    onPointerCancel={cancelEllipseDrag}
                     
                     style={{
                       border:"2px solid black", 
                       width:'700px',
                       height:'500px',
-                      cursor: activeTool === 'fill' ? FILL_CURSOR : 'pointer'
+                      cursor: CANVAS_CURSORS[activeTool] || 'pointer'
                     }} 
                     id="myCanvas"/>
                     <canvas
